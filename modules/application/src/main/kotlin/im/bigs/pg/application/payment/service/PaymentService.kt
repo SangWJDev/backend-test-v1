@@ -11,6 +11,7 @@ import im.bigs.pg.domain.calculation.FeeCalculator
 import im.bigs.pg.domain.payment.Payment
 import im.bigs.pg.domain.payment.PaymentStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 /**
  * 결제 생성 유스케이스 구현체.
@@ -24,11 +25,8 @@ class PaymentService(
     private val paymentRepository: PaymentOutPort,
     private val pgClients: List<PgClientOutPort>,
 ) : PaymentUseCase {
-    /**
-     * 결제 승인/수수료 계산/저장을 순차적으로 수행합니다.
-     * - 현재 예시 구현은 하드코드된 수수료(3% + 100)로 계산합니다.
-     * - 과제: 제휴사별 수수료 정책을 적용하도록 개선해 보세요.
-     */
+
+    @Transactional
     override fun pay(command: PaymentCommand): Payment {
         val partner = partnerRepository.findById(command.partnerId)
             ?: throw IllegalArgumentException("Partner not found: ${command.partnerId}")
@@ -47,13 +45,18 @@ class PaymentService(
                 pgEncToken = command.pgEncToken
             ),
         )
-        val hardcodedRate = java.math.BigDecimal("0.0300")
-        val hardcodedFixed = java.math.BigDecimal("100")
-        val (fee, net) = FeeCalculator.calculateFee(command.amount, hardcodedRate, hardcodedFixed)
+
+        val feePolicy = feePolicyRepository.findEffectivePolicy(command.partnerId)
+            ?: throw IllegalArgumentException("Fee policy not found: ${command.partnerId}")
+
+        val percentage = feePolicy.percentage
+        val fixedFee = feePolicy.fixedFee
+        val (fee, net) = FeeCalculator.calculateFee(command.amount, percentage, fixedFee)
+
         val payment = Payment(
             partnerId = partner.id,
             amount = command.amount,
-            appliedFeeRate = hardcodedRate,
+            appliedFeeRate = percentage,
             feeAmount = fee,
             netAmount = net,
             cardBin = command.cardBin,
