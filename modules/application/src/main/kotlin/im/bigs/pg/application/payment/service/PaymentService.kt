@@ -1,6 +1,7 @@
 package im.bigs.pg.application.payment.service
 
 import im.bigs.pg.application.exception.FeePolicyNotFoundException
+import im.bigs.pg.application.exception.PartnerInactiveException
 import im.bigs.pg.application.exception.PartnerNotFoundException
 import im.bigs.pg.application.partner.port.out.FeePolicyOutPort
 import im.bigs.pg.application.partner.port.out.PartnerOutPort
@@ -34,6 +35,8 @@ class PaymentService(
     override fun pay(command: PaymentCommand): Payment {
         val partner = partnerRepository.findById(command.partnerId)
             ?: throw PartnerNotFoundException(command.partnerId)
+
+        if (!partner.active) throw PartnerInactiveException(command.partnerId)
 
         val pgClient = pgClients.firstOrNull { it.supports(partner.id) }
             ?: throw throw BusinessException(ErrorCode.PG_CLIENT_ERROR, "No PG client for partner ${partner.id}")
