@@ -1,5 +1,7 @@
 package im.bigs.pg.application.payment.service
 
+import im.bigs.pg.application.exception.FeePolicyNotFoundException
+import im.bigs.pg.application.exception.PartnerNotFoundException
 import im.bigs.pg.application.partner.port.out.FeePolicyOutPort
 import im.bigs.pg.application.partner.port.out.PartnerOutPort
 import im.bigs.pg.application.payment.port.`in`.PaymentUseCase
@@ -7,6 +9,8 @@ import im.bigs.pg.application.payment.port.`in`.PaymentCommand
 import im.bigs.pg.application.payment.port.out.PaymentOutPort
 import im.bigs.pg.application.pg.port.out.PgApproveRequest
 import im.bigs.pg.application.pg.port.out.PgClientOutPort
+import im.bigs.pg.common.exception.BusinessException
+import im.bigs.pg.common.exception.ErrorCode
 import im.bigs.pg.domain.calculation.FeeCalculator
 import im.bigs.pg.domain.payment.Payment
 import im.bigs.pg.domain.payment.PaymentStatus
@@ -29,11 +33,10 @@ class PaymentService(
     @Transactional
     override fun pay(command: PaymentCommand): Payment {
         val partner = partnerRepository.findById(command.partnerId)
-            ?: throw IllegalArgumentException("Partner not found: ${command.partnerId}")
-        require(partner.active) { "Partner is inactive: ${partner.id}" }
+            ?: throw PartnerNotFoundException(command.partnerId)
 
         val pgClient = pgClients.firstOrNull { it.supports(partner.id) }
-            ?: throw IllegalStateException("No PG client for partner ${partner.id}")
+            ?: throw throw BusinessException(ErrorCode.PG_CLIENT_ERROR, "No PG client for partner ${partner.id}")
 
         val approve = pgClient.approve(
             PgApproveRequest(
@@ -47,7 +50,7 @@ class PaymentService(
         )
 
         val feePolicy = feePolicyRepository.findEffectivePolicy(command.partnerId)
-            ?: throw IllegalArgumentException("Fee policy not found: ${command.partnerId}")
+            ?: throw FeePolicyNotFoundException(command.partnerId)
 
         val percentage = feePolicy.percentage
         val fixedFee = feePolicy.fixedFee
