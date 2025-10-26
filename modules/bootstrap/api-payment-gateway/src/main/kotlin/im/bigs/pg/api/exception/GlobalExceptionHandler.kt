@@ -17,6 +17,9 @@ class GlobalExceptionHandler {
         val status = when (ex.code) {
             ErrorCode.PG_CLIENT_ERROR -> HttpStatus.BAD_GATEWAY
             ErrorCode.PAYMENT_APPROVAL_FAILED -> HttpStatus.UNPROCESSABLE_ENTITY
+            ErrorCode.PARTNER_NOT_FOUND -> HttpStatus.NOT_FOUND
+            ErrorCode.FEE_POLICY_NOT_FOUND -> HttpStatus.NOT_FOUND
+            ErrorCode.PARTNER_INACTIVE -> HttpStatus.BAD_REQUEST
             else -> HttpStatus.BAD_REQUEST
         }
 

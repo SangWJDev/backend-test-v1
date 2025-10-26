@@ -14,6 +14,7 @@ import im.bigs.pg.domain.payment.PaymentStatus
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.DisplayName
 import java.math.BigDecimal
 import java.time.Instant
@@ -44,12 +45,47 @@ class 결제서비스Test {
         val savedSlot = slot<Payment>()
         every { paymentRepo.save(capture(savedSlot)) } answers { savedSlot.captured.copy(id = 99L) }
 
-        val cmd = PaymentCommand(partnerId = 1L, amount = BigDecimal("10000"), cardLast4 = "4242")
+        val cmd = PaymentCommand(partnerId = 1L, amount = BigDecimal("10000"), cardLast4 = "4242", pgEncToken = "sample token")
         val res = service.pay(cmd)
 
         assertEquals(99L, res.id)
         assertEquals(BigDecimal("400"), res.feeAmount)
         assertEquals(BigDecimal("9600"), res.netAmount)
         assertEquals(PaymentStatus.APPROVED, res.status)
+    }
+
+    @Test
+    @DisplayName("PG 승인 단계에서 예외가 발생하면 서비스에서도 예외로 전파된다")
+    fun `PG 승인 실패 전파`() {
+        val failingPg = object : PgClientOutPort {
+            override fun supports(partnerId: Long) = true
+            override fun approve(request: PgApproveRequest): PgApproveResult {
+                throw IllegalArgumentException("PG 422: 카드 한도 초과")
+            }
+        }
+        val service = PaymentService(partnerRepo, feeRepo, paymentRepo, listOf(failingPg))
+        every { partnerRepo.findById(1L) } returns Partner(1L, "TEST", "Test", true)
+
+        assertThrows(RuntimeException::class.java) {
+            service.pay(PaymentCommand(1L, BigDecimal("1000"), cardLast4 = "4242", pgEncToken = "t"))
+        }
+    }
+
+    @Test
+    @DisplayName("수수료 계산 경계값(반올림/고정 수수료) 검증")
+    fun `수수료 계산 경계값`() {
+        val service = PaymentService(partnerRepo, feeRepo, paymentRepo, listOf(pgClient))
+        every { partnerRepo.findById(1L) } returns Partner(1L, "TEST", "Test", true)
+        every { feeRepo.findEffectivePolicy(1L, any()) } returns FeePolicy(
+            id = 10L, partnerId = 1L, effectiveFrom = LocalDateTime.ofInstant(Instant.parse("2020-01-01T00:00:00Z"), ZoneOffset.UTC),
+            percentage = BigDecimal("0.029"), fixedFee = BigDecimal("0")
+        )
+        val savedSlot = slot<Payment>()
+        every { paymentRepo.save(capture(savedSlot)) } answers { savedSlot.captured.copy(id = 7L) }
+
+        val res = service.pay(PaymentCommand(1L, BigDecimal("1"), cardLast4 = "4242", pgEncToken = "t"))
+
+        assertEquals(BigDecimal("0"), res.feeAmount)
+        assertEquals(BigDecimal("1"), res.netAmount)
     }
 }

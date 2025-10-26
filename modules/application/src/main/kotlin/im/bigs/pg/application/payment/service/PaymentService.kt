@@ -1,5 +1,8 @@
 package im.bigs.pg.application.payment.service
 
+import im.bigs.pg.application.exception.FeePolicyNotFoundException
+import im.bigs.pg.application.exception.PartnerInactiveException
+import im.bigs.pg.application.exception.PartnerNotFoundException
 import im.bigs.pg.application.partner.port.out.FeePolicyOutPort
 import im.bigs.pg.application.partner.port.out.PartnerOutPort
 import im.bigs.pg.application.payment.port.`in`.PaymentUseCase
@@ -7,10 +10,13 @@ import im.bigs.pg.application.payment.port.`in`.PaymentCommand
 import im.bigs.pg.application.payment.port.out.PaymentOutPort
 import im.bigs.pg.application.pg.port.out.PgApproveRequest
 import im.bigs.pg.application.pg.port.out.PgClientOutPort
+import im.bigs.pg.common.exception.BusinessException
+import im.bigs.pg.common.exception.ErrorCode
 import im.bigs.pg.domain.calculation.FeeCalculator
 import im.bigs.pg.domain.payment.Payment
 import im.bigs.pg.domain.payment.PaymentStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 /**
  * 결제 생성 유스케이스 구현체.
@@ -24,18 +30,16 @@ class PaymentService(
     private val paymentRepository: PaymentOutPort,
     private val pgClients: List<PgClientOutPort>,
 ) : PaymentUseCase {
-    /**
-     * 결제 승인/수수료 계산/저장을 순차적으로 수행합니다.
-     * - 현재 예시 구현은 하드코드된 수수료(3% + 100)로 계산합니다.
-     * - 과제: 제휴사별 수수료 정책을 적용하도록 개선해 보세요.
-     */
+
+    @Transactional
     override fun pay(command: PaymentCommand): Payment {
         val partner = partnerRepository.findById(command.partnerId)
-            ?: throw IllegalArgumentException("Partner not found: ${command.partnerId}")
-        require(partner.active) { "Partner is inactive: ${partner.id}" }
+            ?: throw PartnerNotFoundException(command.partnerId)
+
+        if (!partner.active) throw PartnerInactiveException(command.partnerId)
 
         val pgClient = pgClients.firstOrNull { it.supports(partner.id) }
-            ?: throw IllegalStateException("No PG client for partner ${partner.id}")
+            ?: throw throw BusinessException(ErrorCode.PG_CLIENT_ERROR, "No PG client for partner ${partner.id}")
 
         val approve = pgClient.approve(
             PgApproveRequest(
@@ -47,13 +51,18 @@ class PaymentService(
                 pgEncToken = command.pgEncToken
             ),
         )
-        val hardcodedRate = java.math.BigDecimal("0.0300")
-        val hardcodedFixed = java.math.BigDecimal("100")
-        val (fee, net) = FeeCalculator.calculateFee(command.amount, hardcodedRate, hardcodedFixed)
+
+        val feePolicy = feePolicyRepository.findEffectivePolicy(command.partnerId)
+            ?: throw FeePolicyNotFoundException(command.partnerId)
+
+        val percentage = feePolicy.percentage
+        val fixedFee = feePolicy.fixedFee
+        val (fee, net) = FeeCalculator.calculateFee(command.amount, percentage, fixedFee)
+
         val payment = Payment(
             partnerId = partner.id,
             amount = command.amount,
-            appliedFeeRate = hardcodedRate,
+            appliedFeeRate = percentage,
             feeAmount = fee,
             netAmount = net,
             cardBin = command.cardBin,
