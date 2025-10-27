@@ -12,6 +12,7 @@ dependencies {
     implementation(projects.modules.infrastructure.persistence)
     implementation(projects.modules.external.pgClient)
     implementation(projects.modules.common)
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.6")
     implementation(libs.spring.boot.starter.jpa)
     implementation(libs.bundles.bootstrap)
     testImplementation(libs.bundles.test)
@@ -20,4 +21,5 @@ dependencies {
     }
     testImplementation(libs.spring.mockk)
     testImplementation(libs.database.h2)
+
 }
