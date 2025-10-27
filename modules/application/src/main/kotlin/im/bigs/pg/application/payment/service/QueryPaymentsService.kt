@@ -1,9 +1,17 @@
 package im.bigs.pg.application.payment.service
 
 import im.bigs.pg.application.payment.port.`in`.*
+import im.bigs.pg.application.payment.port.out.PaymentOutPort
+import im.bigs.pg.application.payment.port.out.PaymentPage
+import im.bigs.pg.application.payment.port.out.PaymentQuery
+import im.bigs.pg.application.payment.port.out.PaymentSummaryFilter
+import im.bigs.pg.domain.payment.PaymentStatus
 import im.bigs.pg.domain.payment.PaymentSummary
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.Base64
 
 /**
@@ -12,22 +20,63 @@ import java.util.Base64
  * - 통계는 조회 조건과 동일한 집합을 대상으로 계산됩니다.
  */
 @Service
-class QueryPaymentsService : QueryPaymentsUseCase {
+class QueryPaymentsService(
+    private val paymentRepository: PaymentOutPort,
+) : QueryPaymentsUseCase {
     /**
      * 필터를 기반으로 결제 내역을 조회합니다.
-     *
-     * 현재 구현은 과제용 목업으로, 빈 결과를 반환합니다.
-     * 지원자는 커서 기반 페이지네이션과 통계 집계를 완성하세요.
      *
      * @param filter 파트너/상태/기간/커서/페이지 크기
      * @return 조회 결과(목록/통계/커서)
      */
+    @Transactional(readOnly = true)
     override fun query(filter: QueryFilter): QueryResult {
+
+        val pageSize = normalizeLimit(filter.limit)
+        val statusEnum = PaymentStatus.from(filter.status)
+        val (cursorAt, cursorId) = decodeCursor(filter.cursor)
+        val cursorAtLdt = cursorAt?.atOffset(ZoneOffset.UTC)?.toLocalDateTime()
+
+        val query = PaymentQuery(
+            partnerId = filter.partnerId,
+            status = statusEnum,
+            from = filter.from,
+            to = filter.to,
+            limit = pageSize + 1,
+            cursorCreatedAt = cursorAtLdt,
+            cursorId = cursorId
+        )
+
+        val page: PaymentPage = paymentRepository.findBy(query)
+        val hasNext = page.items.size > pageSize
+        val items = if (hasNext) page.items.take(pageSize) else page.items
+
+        val last = items.lastOrNull()
+        val lastCreatedAtInstant = last?.createdAt?.toInstant(ZoneOffset.UTC)
+        val nextCursor = if (hasNext && last != null) {
+            encodeCursor(lastCreatedAtInstant, last.id)
+        } else null
+
+        val projection = paymentRepository.summary(
+            PaymentSummaryFilter(
+                partnerId = filter.partnerId,
+                status = statusEnum,
+                from = filter.from,
+                to = filter.to
+            )
+        )
+
+        val summary = PaymentSummary(
+            count = projection.count ?: 0,
+            totalAmount = projection.totalAmount ?: BigDecimal.ZERO,
+            totalNetAmount = projection.totalNetAmount ?: BigDecimal.ZERO
+        )
+
         return QueryResult(
-            items = emptyList(),
-            summary = PaymentSummary(count = 0, totalAmount = java.math.BigDecimal.ZERO, totalNetAmount = java.math.BigDecimal.ZERO),
-            nextCursor = null,
-            hasNext = false,
+            items = items,
+            summary = summary,
+            nextCursor = nextCursor,
+            hasNext = hasNext
         )
     }
 
@@ -49,6 +98,15 @@ class QueryPaymentsService : QueryPaymentsUseCase {
             Instant.ofEpochMilli(ts) to id
         } catch (e: Exception) {
             null to null
+        }
+    }
+
+    private fun normalizeLimit(size: Int?, min: Int = 1, max: Int = 200): Int {
+        val s = size ?: 20
+        return when {
+            s < min -> min
+            s > max -> max
+            else -> s
         }
     }
 }

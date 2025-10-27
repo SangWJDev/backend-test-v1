@@ -26,4 +26,11 @@ class FeePolicyEntity(
     var percentage: BigDecimal,
     @Column(precision = 15, scale = 0)
     var fixedFee: BigDecimal? = null,
-)
+) {
+    protected constructor() : this(
+        partnerId = 0L,
+        effectiveFrom = Instant.EPOCH,
+        percentage = BigDecimal.ZERO,
+        fixedFee = BigDecimal.ZERO
+    )
+}

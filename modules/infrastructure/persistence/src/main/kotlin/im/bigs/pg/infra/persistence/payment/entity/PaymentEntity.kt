@@ -42,4 +42,16 @@ class PaymentEntity(
     var createdAt: Instant,
     @Column(nullable = false)
     var updatedAt: Instant,
-)
+) {
+    constructor() : this(
+    partnerId = 0L,
+    amount = BigDecimal.ZERO,
+    appliedFeeRate = BigDecimal.ZERO,
+    feeAmount = BigDecimal.ZERO,
+    netAmount = BigDecimal.ZERO,
+    approvalCode = "",
+    approvedAt = Instant.EPOCH,
+    status = "",
+    createdAt = Instant.EPOCH,
+    updatedAt = Instant.EPOCH,
+) }
