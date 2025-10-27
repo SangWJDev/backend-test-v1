@@ -66,6 +66,9 @@
 ```
 기본 포트: 8080
 
+서버 실행 후 http://localhost:8080/swagger-ui/index.html 에 접속하면
+OpenAPI(Swagger UI) 화면에서 모든 API를 직접 확인하고 테스트할 수 있습니다.
+
 ## 6. API 사양(요약)
 1) 결제 생성
 ```
